@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gargantua | Pure Edition</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- 后期处理 -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <!-- 字体 -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@900&display=swap" rel="stylesheet">
+
+    <style>
+        body { margin: 0; background-color: #000; overflow: hidden; font-family: 'Microsoft YaHei', sans-serif; user-select: none; }
+        
+        #canvas-container { position: absolute; inset: 0; z-index: 0; }
+
+        /* Eil 制作 水印 */
+        .watermark {
+            position: absolute;
+            bottom: 30px;
+            right: 40px;
+            z-index: 20;
+            text-align: right;
+            pointer-events: none;
+            color: rgba(255, 255, 255, 0.5);
+            font-family: 'Microsoft YaHei', sans-serif;
+        }
+
+        .watermark-main {
+            font-size: 18px;
+            font-weight: 300;
+            letter-spacing: 4px;
+            border-right: 2px solid #8b5cf6; /* 亮紫色分割 */
+            padding-right: 15px;
+            text-shadow: 0 0 15px rgba(139, 92, 246, 0.4);
+            display: inline-block;
+        }
+
+        .watermark-sub {
+            font-size: 10px;
+            opacity: 0.4;
+            margin-top: 5px;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            font-family: sans-serif;
+        }
+
+        /* 极简 UI */
+        #ui-layer {
+            position: absolute;
+            bottom: 40px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 20;
+            transition: all 0.8s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        .glass-bar {
+            background: rgba(10, 5, 20, 0.6);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 20px; /* 稍微方一点的圆角以适应双行文字 */
+            padding: 10px 24px;
+            display: flex;
+            align-items: center;
+            gap: 20px;
+            box-shadow: 0 10px 50px rgba(0,0,0,0.8);
+        }
+        
+        .progress-box {
+            position: relative;
+            width: 100%; 
+            height: 3px;
+            background: rgba(255,255,255,0.1);
+            cursor: pointer;
+            transition: height 0.2s;
+            border-radius: 2px;
+        }
+        .progress-box:hover { height: 5px; }
+        .progress-bar {
+            height: 100%; width: 0%;
+            background: linear-gradient(90deg, #fbbf24, #ef4444, #8b5cf6); /* 金->红->紫 */
+            box-shadow: 0 0 10px #ef4444;
+            transition: width 0.1s linear;
+            border-radius: 2px;
+        }
+
+        /* 启动屏 */
+        #intro {
+            background: #000;
+            z-index: 100;
+        }
+        
+        .intro-title {
+            font-family: 'Noto Serif SC', serif;
+            font-weight: 900;
+            font-size: 8rem;
+            color: #fff;
+            letter-spacing: 2rem;
+            margin-bottom: 2rem;
+            text-shadow: 0 0 60px rgba(255, 100, 50, 0.2);
+            opacity: 0;
+            animation: fadeIn 3s forwards ease-out;
+        }
+        @media (max-width: 768px) {
+            .intro-title { font-size: 4rem; letter-spacing: 0.5rem; }
+        }
+
+        @keyframes fadeIn {
+            0% { opacity: 0; transform: scale(0.9); filter: blur(20px); }
+            100% { opacity: 1; transform: scale(1); filter: blur(0); }
+        }
+
+        .code-loader {
+            font-family: monospace;
+            color: #c084fc;
+            font-size: 10px;
+            letter-spacing: 4px;
+            margin-bottom: 30px;
+            opacity: 0.7;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="canvas-container"></div>
+
+    <!-- Eil 制作 水印 -->
+    <div class="watermark">
+        <div class="watermark-main">Eil 制作</div>
+        <div class="watermark-sub">Vibrant Cosmos</div>
+    </div>
+
+    <!-- 启动屏 -->
+    <div id="intro" class="absolute inset-0 flex flex-col items-center justify-center transition-opacity duration-1000">
+        <h1 class="intro-title">极 夜</h1>
+        <div class="code-loader" id="loading-text">SPECTRUM ANALYSIS...</div>
+        <button id="start-btn" class="border border-purple-500/30 hover:border-orange-400 text-gray-400 hover:text-white px-12 py-3 text-[10px] transition-all tracking-[0.4em] font-light bg-transparent hover:bg-orange-900/20 shadow-[0_0_0_0_rgba(168,85,247,0)] hover:shadow-[0_0_30px_rgba(251,146,60,0.4)]">
+            INITIATE
+        </button>
+    </div>
+
+    <!-- UI -->
+    <div id="ui-layer" class="opacity-0 translate-y-10">
+        <div class="glass-bar">
+            <!-- 播放按钮 -->
+            <button id="play-btn" class="text-white/70 hover:text-white transition transform hover:scale-105 flex-shrink-0">
+                <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" id="play-icon"/></svg>
+            </button>
+            
+            <!-- 中间信息区：歌名 + 进度条 -->
+            <div class="flex flex-col w-48 md:w-64 gap-1">
+                <!-- 歌名显示 -->
+                <div id="song-name" class="text-[10px] text-purple-100 font-mono tracking-wider truncate opacity-80 pl-1">
+                    WAITING FOR SIGNAL...
+                </div>
+                <div id="seek-bar" class="progress-box">
+                    <div id="progress" class="progress-bar"></div>
+                </div>
+            </div>
+
+            <!-- 上传按钮 -->
+            <label class="cursor-pointer text-gray-500 hover:text-white transition transform hover:scale-105 flex-shrink-0" title="Upload Music">
+                <input type="file" id="file-upload" accept="audio/*" class="hidden">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path></svg>
+            </label>
+        </div>
+    </div>
+
+    <audio id="audio-el" crossorigin="anonymous"></audio>
+
+    <script>
+        // --- 核心配置 ---
+        const CONFIG = {
+            diskCount: 160000,
+            nebulaCount: 100,
+            asteroidCount: 1800,
+            radius: 65,
+            colors: {
+                core: new THREE.Color('#ffffff'),     // 0. 奇点白
+                hotGold: new THREE.Color('#ffdb70'),  // 1. 炽热金
+                gold: new THREE.Color('#ff9100'),     // 2. 纯正金橙
+                crimson: new THREE.Color('#d90429'),  // 3. 绯红/洋红
+                purple: new THREE.Color('#6a0dad'),   // 4. 皇室紫
+                void: new THREE.Color('#0f0518')      // 5. 虚空黑紫
+            }
+        };
+
+        // --- 1. Three.js 场景 ---
+        const scene = new THREE.Scene();
+
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 4000);
+        camera.position.set(0, 45, 105);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.autoRotate = true;
+        controls.autoRotateSpeed = 0.3;
+        controls.maxDistance = 500;
+        controls.minDistance = 30;
+
+        // --- 2. 渐变深空背景 ---
+        const skyGeo = new THREE.SphereGeometry(2500, 32, 32);
+        const skyMat = new THREE.ShaderMaterial({
+            uniforms: {
+                topColor: { value: new THREE.Color('#240046') }, // 顶：深靛紫
+                bottomColor: { value: new THREE.Color('#000000') }, // 底：纯黑
+                offset: { value: 400 },
+                exponent: { value: 0.7 }
+            },
+            vertexShader: `
+                varying vec3 vWorldPosition;
+                void main() {
+                    vec4 worldPosition = modelMatrix * vec4( position, 1.0 );
+                    vWorldPosition = worldPosition.xyz;
+                    gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
+                }
+            `,
+            fragmentShader: `
+                uniform vec3 topColor;
+                uniform vec3 bottomColor;
+                uniform float offset;
+                uniform float exponent;
+                varying vec3 vWorldPosition;
+                void main() {
+                    float h = normalize( vWorldPosition + offset ).y;
+                    gl_FragColor = vec4( mix( bottomColor, topColor, max( pow( max( h, 0.0 ), exponent ), 0.0 ) ), 1.0 );
+                }
+            `,
+            side: THREE.BackSide
+        });
+        const sky = new THREE.Mesh(skyGeo, skyMat);
+        scene.add(sky);
+
+        // --- 3. 后期处理 Bloom ---
+        const renderScene = new THREE.RenderPass(scene, camera);
+        const bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 1.5, 0.4, 0.85);
+        bloomPass.strength = 1.7; 
+        bloomPass.radius = 0.55;   
+        bloomPass.threshold = 0.12;
+
+        const composer = new THREE.EffectComposer(renderer);
+        composer.addPass(renderScene);
+        composer.addPass(bloomPass);
+
+        // --- 纹理 ---
+        function createTexture(type) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 128; canvas.height = 128;
+            const ctx = canvas.getContext('2d');
+            
+            if(type === 'cloud') {
+                const grad = ctx.createRadialGradient(64,64,0, 64,64,64);
+                grad.addColorStop(0, 'rgba(120, 80, 255, 0.2)');
+                grad.addColorStop(0.5, 'rgba(100, 20, 150, 0.05)');
+                grad.addColorStop(1, 'rgba(0,0,0,0)');
+                ctx.fillStyle = grad;
+                ctx.fillRect(0,0,128,128);
+            }
+            return new THREE.CanvasTexture(canvas);
+        }
+        const cloudTex = createTexture('cloud');
+
+        // --- 4. 粒子系统：丰富色彩吸积盘 ---
+        const diskGeo = new THREE.BufferGeometry();
+        const positions = new Float32Array(CONFIG.diskCount * 3);
+        const colors = new Float32Array(CONFIG.diskCount * 3);
+        const sizes = new Float32Array(CONFIG.diskCount);
+        const randoms = new Float32Array(CONFIG.diskCount * 3);
+
+        for(let i=0; i<CONFIG.diskCount; i++) {
+            const i3 = i * 3;
+            // 密度分布
+            const r = 7.5 + Math.pow(Math.random(), 2.1) * CONFIG.radius;
+            const angle = Math.random() * Math.PI * 2;
+            
+            // 涡流细节
+            const noise = Math.sin(r * 0.4) + Math.cos(r * 0.2 + angle * 4.0) * 0.5;
+            
+            positions[i3] = Math.cos(angle) * r;
+            // 厚度
+            let y = (Math.random() - 0.5) * (r * 0.07) * (1.0 + noise * 0.3);
+            positions[i3+1] = y;
+            positions[i3+2] = Math.sin(angle) * r;
+
+            // 5段色彩插值
+            const t = (r - 7.5) / CONFIG.radius; 
+            let c = new THREE.Color();
+            
+            if(t < 0.08) c.copy(CONFIG.colors.core).lerp(CONFIG.colors.hotGold, t/0.08); 
+            else if(t < 0.2) c.copy(CONFIG.colors.hotGold).lerp(CONFIG.colors.gold, (t-0.08)/0.12); 
+            else if(t < 0.4) c.copy(CONFIG.colors.gold).lerp(CONFIG.colors.crimson, (t-0.2)/0.2); 
+            else if(t < 0.7) c.copy(CONFIG.colors.crimson).lerp(CONFIG.colors.purple, (t-0.4)/0.3); 
+            else c.copy(CONFIG.colors.purple).lerp(CONFIG.colors.void, (t-0.7)/0.3); 
+
+            if(noise < -0.4) c.multiplyScalar(0.4); 
+            if(Math.random() > 0.98) c.addScalar(0.2);
+
+            colors[i3] = c.r; colors[i3+1] = c.g; colors[i3+2] = c.b;
+            sizes[i] = Math.random();
+            randoms[i3] = Math.random(); randoms[i3+1] = Math.random(); randoms[i3+2] = Math.random();
+        }
+
+        diskGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        diskGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+        diskGeo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+        diskGeo.setAttribute('aRandom', new THREE.BufferAttribute(randoms, 3));
+
+        const diskMat = new THREE.ShaderMaterial({
+            depthWrite: false, blending: THREE.AdditiveBlending, vertexColors: true,
+            uniforms: {
+                uTime: { value: 0 },
+                uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) },
+                uAudioLow: { value: 0 },
+                uAudioHigh: { value: 0 }
+            },
+            vertexShader: `
+                uniform float uTime; uniform float uPixelRatio; uniform float uAudioLow; uniform float uAudioHigh;
+                attribute float aSize; attribute vec3 aRandom; varying vec3 vColor;
+                mat2 rot(float a) { float s = sin(a); float c = cos(a); return mat2(c, -s, s, c); }
+                
+                void main() {
+                    vec4 mPos = modelMatrix * vec4(position, 1.0);
+                    float d = length(mPos.xz);
+                    
+                    float speed = 20.0 / (d + 2.0);
+                    float angle = uTime * 0.1 * speed + uAudioLow * 0.05 * speed;
+                    mPos.xz = rot(angle) * mPos.xz;
+
+                    float wave = sin(d * 0.5 - uTime * 1.5);
+                    mPos.y += wave * (uAudioLow * 1.5) * (aRandom.y - 0.5);
+
+                    vec4 vPos = viewMatrix * mPos;
+                    gl_Position = projectionMatrix * vPos;
+
+                    gl_PointSize = aSize * uPixelRatio * 30.0 * (1.0 / -vPos.z);
+                    if(aRandom.x > 0.9) gl_PointSize *= (1.0 + uAudioHigh * 3.0);
+
+                    vColor = color;
+                    if(d < 20.0) vColor += uAudioLow * 0.15;
+                }
+            `,
+            fragmentShader: `
+                varying vec3 vColor;
+                void main() {
+                    float d = distance(gl_PointCoord, vec2(0.5));
+                    float alpha = 1.0 - smoothstep(0.0, 0.5, d);
+                    alpha = pow(alpha, 2.5);
+                    gl_FragColor = vec4(vColor, alpha);
+                }
+            `,
+            transparent: true
+        });
+        scene.add(new THREE.Points(diskGeo, diskMat));
+
+        // --- 5. 背景：多彩星云团 ---
+        const cloudGroup = new THREE.Group();
+        const cloudColors = [0x4b0082, 0x310062, 0x1a237e, 0x000033];
+
+        for(let i=0; i<CONFIG.cloudCount; i++) {
+            const color = cloudColors[Math.floor(Math.random() * cloudColors.length)];
+            const mat = new THREE.SpriteMaterial({ 
+                map: cloudTex, 
+                color: color, 
+                transparent: true, 
+                opacity: 0.1 + Math.random() * 0.1, 
+                depthWrite: false, 
+                blending: THREE.AdditiveBlending 
+            });
+            
+            const sprite = new THREE.Sprite(mat);
+            
+            // 散布在远处
+            const r = 250 + Math.random() * 250;
+            const theta = Math.random() * Math.PI * 2;
+            const phi = Math.acos(2 * Math.random() - 1);
+            
+            sprite.position.x = r * Math.sin(phi) * Math.cos(theta);
+            sprite.position.y = r * Math.sin(phi) * Math.sin(theta);
+            sprite.position.z = r * Math.cos(phi);
+            
+            const scale = 120 + Math.random() * 150;
+            sprite.scale.set(scale, scale, 1);
+            
+            cloudGroup.add(sprite);
+        }
+        scene.add(cloudGroup);
+
+        // --- 星星背景：纯白色 (UPDATED) ---
+        const starGeo = new THREE.BufferGeometry();
+        const starPos = new Float32Array(4000 * 3);
+        const starColors = new Float32Array(4000 * 3);
+        for(let i=0; i<4000; i++) {
+            const i3 = i*3;
+            starPos[i3] = (Math.random() - 0.5) * 2500;
+            starPos[i3+1] = (Math.random() - 0.5) * 2500;
+            starPos[i3+2] = (Math.random() - 0.5) * 2500;
+            
+            // 纯白色
+            starColors[i3] = 1.0; 
+            starColors[i3+1] = 1.0; 
+            starColors[i3+2] = 1.0;
+        }
+        starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+        starGeo.setAttribute('color', new THREE.BufferAttribute(starColors, 3));
+        // 降低透明度让白色不至于太刺眼
+        const starMat = new THREE.PointsMaterial({vertexColors: true, size: 1.5, sizeAttenuation: false, transparent: true, opacity: 0.6});
+        scene.add(new THREE.Points(starGeo, starMat));
+
+
+        // --- 6. 实体小行星 ---
+        const rockGeo = new THREE.DodecahedronGeometry(0.8, 0); 
+        const rockMat = new THREE.MeshStandardMaterial({ 
+            color: 0x665577, 
+            roughness: 0.6,
+            metalness: 0.4
+        });
+        const asteroids = new THREE.InstancedMesh(rockGeo, rockMat, CONFIG.asteroidCount);
+        
+        const dummy = new THREE.Object3D();
+        const asteroidData = []; 
+
+        for(let i=0; i<CONFIG.asteroidCount; i++) {
+            let r, y, angle;
+            if(Math.random() > 0.4) {
+                r = CONFIG.radius + 20 + Math.random() * 120;
+                y = (Math.random() - 0.5) * 40;
+                angle = Math.random() * Math.PI * 2;
+            } else {
+                r = 180 + Math.random() * 150;
+                y = (Math.random() - 0.5) * 150;
+                angle = Math.random() * Math.PI * 2;
+            }
+            
+            dummy.position.set(
+                Math.cos(angle) * r,
+                y,
+                Math.sin(angle) * r
+            );
+            
+            dummy.rotation.set(Math.random()*Math.PI, Math.random()*Math.PI, Math.random()*Math.PI);
+            const s = Math.random() * 1.8 + 0.6;
+            dummy.scale.set(s, s, s);
+            
+            dummy.updateMatrix();
+            asteroids.setMatrixAt(i, dummy.matrix);
+            
+            asteroidData.push({
+                r: r,
+                angle: angle,
+                y: y,
+                speed: (20.0 / r) * 0.02, 
+                rotSpeed: new THREE.Vector3(Math.random()*0.02, Math.random()*0.02, Math.random()*0.02)
+            });
+        }
+        scene.add(asteroids);
+        
+        // 灯光
+        const ambientLight = new THREE.AmbientLight(0x404040, 2.0); 
+        scene.add(ambientLight);
+        const pointLight = new THREE.PointLight(0xffaa00, 2.0, 250);
+        scene.add(pointLight);
+        const rimLight = new THREE.PointLight(0x8a2be2, 1.0, 300);
+        rimLight.position.set(100, -50, -50);
+        scene.add(rimLight);
+
+
+        // --- 7. 核心与深紫描边 ---
+        
+        const bhMesh = new THREE.Mesh(
+            new THREE.SphereGeometry(7.0, 64, 64),
+            new THREE.MeshBasicMaterial({ color: 0x000000 })
+        );
+        scene.add(bhMesh);
+
+        const strokeGeo = new THREE.SphereGeometry(7.7, 64, 64);
+        const strokeMat = new THREE.ShaderMaterial({
+            uniforms: {
+                uAudioLow: { value: 0 },
+                uColorInner: { value: new THREE.Color('#2e004f') }, 
+                uColorOuter: { value: new THREE.Color('#9f7aea') } 
+            },
+            vertexShader: `
+                uniform float uAudioLow;
+                varying vec3 vNormal;
+                varying vec3 vViewPosition;
+                void main() {
+                    vNormal = normalize(normalMatrix * normal);
+                    vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+                    vViewPosition = -mvPosition.xyz;
+                    float pulse = uAudioLow * 0.3;
+                    vec3 p = position + normal * pulse; 
+                    gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+                }
+            `,
+            fragmentShader: `
+                uniform vec3 uColorInner;
+                uniform vec3 uColorOuter;
+                varying vec3 vNormal;
+                varying vec3 vViewPosition;
+                void main() {
+                    vec3 viewDir = normalize(vViewPosition);
+                    float dotProduct = dot(vNormal, viewDir);
+                    float fresnel = 1.0 - max(dotProduct, 0.0);
+                    float glow = pow(fresnel, 3.0); 
+                    vec3 finalColor = mix(uColorInner, uColorOuter, glow);
+                    gl_FragColor = vec4(finalColor, glow * 0.95); 
+                }
+            `,
+            side: THREE.BackSide, 
+            transparent: true,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false
+        });
+        const strokeMesh = new THREE.Mesh(strokeGeo, strokeMat);
+        scene.add(strokeMesh);
+
+
+        // --- 音频与动画 ---
+        const audioEl = document.getElementById('audio-el');
+        let audioCtx, analyser, dataArray;
+        let isAudioInit = false;
+        
+        const DEMO_URL = "https://cdn.pixabay.com/download/audio/2022/03/24/audio_06d8635870.mp3"; 
+
+        const ui = {
+            intro: document.getElementById('intro'),
+            startBtn: document.getElementById('start-btn'),
+            uiLayer: document.getElementById('ui-layer'),
+            loading: document.getElementById('loading-text'),
+            playBtn: document.getElementById('play-icon'),
+            progress: document.getElementById('progress'),
+            seek: document.getElementById('seek-bar'),
+            songName: document.getElementById('song-name') // 新增
+        };
+
+        function initAudio() {
+            if(isAudioInit) return;
+            const AC = window.AudioContext || window.webkitAudioContext;
+            audioCtx = new AC();
+            analyser = audioCtx.createAnalyser();
+            analyser.fftSize = 512;
+            try {
+                const src = audioCtx.createMediaElementSource(audioEl);
+                src.connect(analyser);
+                analyser.connect(audioCtx.destination);
+                dataArray = new Uint8Array(analyser.frequencyBinCount);
+                isAudioInit = true;
+            } catch(e){}
+        }
+
+        const clock = new THREE.Clock();
+
+        function animate() {
+            const dt = clock.getElapsedTime();
+            let low = 0, high = 0;
+
+            if(isAudioInit && analyser && !audioEl.paused) {
+                analyser.getByteFrequencyData(dataArray);
+                let l=0; for(let i=0; i<30; i++) l+=dataArray[i];
+                low = l/30/255;
+                let h=0; for(let i=100; i<200; i++) h+=dataArray[i];
+                high = h/100/255;
+            } else {
+                low = Math.sin(dt) * 0.05 + 0.05;
+            }
+
+            diskMat.uniforms.uTime.value = dt;
+            diskMat.uniforms.uAudioLow.value += (low - diskMat.uniforms.uAudioLow.value) * 0.1;
+            diskMat.uniforms.uAudioHigh.value += (high - diskMat.uniforms.uAudioHigh.value) * 0.1;
+            
+            strokeMat.uniforms.uAudioLow.value = low * 1.5;
+
+            for(let i=0; i<CONFIG.asteroidCount; i++) {
+                const data = asteroidData[i];
+                
+                data.angle += data.speed;
+                dummy.rotation.x += data.rotSpeed.x;
+                dummy.rotation.y += data.rotSpeed.y;
+                dummy.rotation.z += data.rotSpeed.z;
+                
+                dummy.position.set(
+                    Math.cos(data.angle) * data.r,
+                    data.y,
+                    Math.sin(data.angle) * data.r
+                );
+                
+                if(low > 0.4) dummy.position.y += (Math.random()-0.5) * low * 0.5;
+                
+                dummy.scale.setScalar(dummy.scale.x); 
+                dummy.updateMatrix();
+                asteroids.setMatrixAt(i, dummy.matrix);
+            }
+            asteroids.instanceMatrix.needsUpdate = true;
+
+            cloudGroup.rotation.y = dt * 0.03;
+
+            controls.update();
+            composer.render();
+            requestAnimationFrame(animate);
+        }
+        animate();
+
+        // 交互
+        ui.startBtn.addEventListener('click', () => {
+            initAudio();
+            ui.loading.innerText = "SIMULATION STABLE";
+            
+            if(!audioEl.src) {
+                audioEl.src = DEMO_URL;
+                // 设置默认歌曲名
+                ui.songName.innerText = "Interstellar Theme (Demo)";
+            }
+            audioEl.play().catch(()=>{});
+
+            setTimeout(() => {
+                ui.intro.style.opacity = 0;
+                setTimeout(() => ui.intro.style.display='none', 1000);
+                ui.uiLayer.classList.remove('opacity-0', 'translate-y-10');
+                ui.playBtn.setAttribute('d', 'M6 19h4V5H6v14zm8-14v14h4V5h-4z');
+            }, 800);
+        });
+
+        document.getElementById('play-btn').addEventListener('click', () => {
+            if(audioEl.paused) {
+                audioEl.play();
+                ui.playBtn.setAttribute('d', 'M6 19h4V5H6v14zm8-14v14h4V5h-4z');
+            } else {
+                audioEl.pause();
+                ui.playBtn.setAttribute('d', 'M8 5v14l11-7z');
+            }
+        });
+
+        audioEl.addEventListener('timeupdate', () => {
+            const p = (audioEl.currentTime / audioEl.duration) * 100 || 0;
+            ui.progress.style.width = p + "%";
+        });
+        ui.seek.addEventListener('click', e => {
+            const rect = ui.seek.getBoundingClientRect();
+            const p = (e.clientX - rect.left) / rect.width;
+            if(audioEl.duration) audioEl.currentTime = p * audioEl.duration;
+        });
+        
+        document.getElementById('file-upload').addEventListener('change', (e) => {
+            const f = e.target.files[0];
+            if(f) {
+                audioEl.src = URL.createObjectURL(f);
+                // 更新歌曲名
+                ui.songName.innerText = f.name.replace(/\.[^/.]+$/, "");
+                audioEl.play();
+                ui.playBtn.setAttribute('d', 'M6 19h4V5H6v14zm8-14v14h4V5h-4z');
+            }
+        });
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            composer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+    </script>
+</body>
+</html>
